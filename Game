@@ -1,0 +1,292 @@
+import pygame
+import sys
+import random
+
+# Initialize Pygame
+pygame.init()
+
+# Constants
+SCREEN_WIDTH = 800
+SCREEN_HEIGHT = 600
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+GREEN = (0, 255, 0)
+RED = (255, 0, 0)
+BLUE = (0, 0, 255)
+FONT_SIZE = 24
+SMALL_FONT_SIZE = 18
+
+# Drugs list (using fictional names to represent concepts, but aligned with theme)
+DRUGS = ["Weed", "Cocain", "Pills", "Crystal Meth", "Shrooms", "Heroin", "Fentynal",]  # Cannabis and psilocybin-inspired are okay, others fictional
+
+# Cities
+CITIES = ["New York", "Los Angeles", "Miami", "Chicago", "Seattle"]
+CITY_POSITIONS = {
+    "New York": (700, 200),
+    "Los Angeles": (100, 400),
+    "Miami": (600, 500),
+    "Chicago": (400, 200),
+    "Seattle": (100, 100)
+}
+
+# Upgrades
+UPGRADES = {
+    "Backpack": {"cost": 500, "inventory_bonus": 10},
+    "Big Backpack": {"cost": 1500, "inventory_bonus": 30},
+    "Cargo Pants": {"cost": 1000, "invetory_bonus": 20},
+    "Car": {"cost": 2000, "stops_per_day_bonus": 1},
+    "Sports Car": {"cost": 3500, "stops_per_day_bonus": 2},
+    "Van": {"cost": 5000, "stops_per_day_bonus": 1},
+    "Motorcycle": {"cost": 4500, "stops_per_day_bonus": 3},
+    "Plane Ticket": {"cost": 10000, "stops_per_day_bonus": 2},
+    "Informant": {"cost": 1000, "level": 1},
+    "Better Informant": {"cost": 3000, "level": 2}
+}
+
+class Game:
+    def __init__(self):
+        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        pygame.display.set_caption("Drug Trader Game")
+        self.font = pygame.font.SysFont(None, FONT_SIZE)
+        self.small_font = pygame.font.SysFont(None, SMALL_FONT_SIZE)
+        self.clock = pygame.time.Clock()
+        
+        # Game state
+        self.state = "menu"  # menu, playing, game_over
+        self.game_length_options = [30, 60, 90, 180, 365]
+        self.days_left = 0
+        self.cash = 1000
+        self.inventory = {drug: 0 for drug in DRUGS}
+        self.inventory_capacity = 10
+        self.stops_per_day = 1
+        self.current_stops = 1
+        self.current_city = random.choice(CITIES)
+        self.prices = self.generate_prices()
+        self.informants = 0
+        self.informant_level = 0
+        self.owned_upgrades = []
+        self.events = []
+
+    def generate_prices(self):
+        prices = {}
+        for city in CITIES:
+            prices[city] = {}
+            for drug in DRUGS:
+                prices[city][drug] = {
+                    "buy": random.randint(50, 200),
+                    "sell": random.randint(100, 300)
+                }
+        return prices
+
+    def update_prices(self):
+        for city in CITIES:
+            for drug in DRUGS:
+                self.prices[city][drug]["buy"] += random.randint(-20, 20)
+                self.prices[city][drug]["sell"] += random.randint(-20, 20)
+                self.prices[city][drug]["buy"] = max(10, self.prices[city][drug]["buy"])
+                self.prices[city][drug]["sell"] = max(20, self.prices[city][drug]["sell"])
+
+    def handle_informant_tip(self):
+        if self.informants > 0:
+            risk = random.random()
+            if risk < 0.1 * self.informant_level:  # Higher level, lower bad risk
+                # Bad event: robbed or arrested
+                if random.random() < 0.5:
+                    self.events.append("Informant set you up! You got robbed.")
+                    self.cash = max(0, self.cash - random.randint(100, 500))
+                else:
+                    self.events.append("Informant set you up! Arrested. Game Over.")
+                    self.state = "game_over"
+            else:
+                # Good tip
+                tip_type = random.choice(["deal", "police"])
+                if tip_type == "deal":
+                    city = random.choice(CITIES)
+                    drug = random.choice(DRUGS)
+                    self.prices[city][drug]["buy"] = int(self.prices[city][drug]["buy"] * 0.7)
+                    self.events.append(f"Informant tip: Good deal on {drug} in {city}.")
+                else:
+                    city = random.choice(CITIES)
+                    self.events.append(f"Informant tip: Police activity in {city}. Avoid!")
+
+    def run(self):
+        while True:
+            self.screen.fill(BLACK)
+            if self.state == "menu":
+                self.draw_menu()
+            else:
+                if self.state == "playing":
+                self.draw_game()
+                self.handle_informant_tip() if random.random() < 0.1 else None  # Random chance for tip
+            else:
+                if self.state == "game_over":
+                self.draw_game_over()
+            
+            pygame.display.flip()
+            self.clock.tick(30)
+            
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if self.state == "menu":
+                        self.handle_menu_click(event.pos)
+                    else if self.state == "playing":
+                        self.handle_game_click(event.pos)
+
+    def draw_menu(self):
+        title = self.font.render("Choose Game Length (Days)", True, WHITE)
+        self.screen.blit(title, (200, 100))
+        for i, days in enumerate(self.game_length_options):
+            btn = pygame.Rect(300, 150 + i * 50, 200, 40)
+            pygame.draw.rect(self.screen, GREEN, btn)
+            text = self.font.render(str(days), True, BLACK)
+            self.screen.blit(text, (btn.x + 70, btn.y + 10))
+
+    def handle_menu_click(self, pos):
+        for i, days in enumerate(self.game_length_options):
+            btn = pygame.Rect(300, 150 + i * 50, 200, 40)
+            if btn.collidepoint(pos):
+                self.days_left = days
+                self.state = "playing"
+                break
+
+    def draw_game(self):
+        # Draw map (simple circles for cities)
+        for city, pos in CITY_POSITIONS.items():
+            color = RED if city == self.current_city else BLUE
+            pygame.draw.circle(self.screen, color, pos, 20)
+            text = self.small_font.render(city, True, WHITE)
+            self.screen.blit(text, (pos[0] - 30, pos[1] + 20))
+
+        # Stats
+        stats = [
+            f"Days Left: {self.days_left}",
+            f"Cash: ${self.cash}",
+            f"Inventory Capacity: {sum(self.inventory.values())}/{self.inventory_capacity}",
+            f"Stops Left Today: {self.current_stops}",
+            f"Current City: {self.current_city}"
+        ]
+        for i, stat in enumerate(stats):
+            text = self.font.render(stat, True, WHITE)
+            self.screen.blit(text, (10, 10 + i * 30))
+
+        # Inventory
+        inv_y = 200
+        text = self.font.render("Inventory:", True, WHITE)
+        self.screen.blit(text, (10, inv_y))
+        for i, (drug, qty) in enumerate(self.inventory.items()):
+            text = self.small_font.render(f"{drug}: {qty}", True, WHITE)
+            self.screen.blit(text, (10, inv_y + 20 + i * 20))
+
+        # Prices in current city
+        prices_y = 200
+        text = self.font.render("Prices:", True, WHITE)
+        self.screen.blit(text, (200, prices_y))
+        for i, drug in enumerate(DRUGS):
+            buy = self.prices[self.current_city][drug]["buy"]
+            sell = self.prices[self.current_city][drug]["sell"]
+            text = self.small_font.render(f"{drug}: Buy ${buy} | Sell ${sell}", True, WHITE)
+            self.screen.blit(text, (200, prices_y + 20 + i * 20))
+            
+            # Buy/Sell buttons
+            buy_btn = pygame.Rect(400, prices_y + 20 + i * 20, 50, 20)
+            sell_btn = pygame.Rect(460, prices_y + 20 + i * 20, 50, 20)
+            pygame.draw.rect(self.screen, GREEN, buy_btn)
+            pygame.draw.rect(self.screen, RED, sell_btn)
+            self.screen.blit(self.small_font.render("Buy", True, BLACK), (buy_btn.x + 5, buy_btn.y + 2))
+            self.screen.blit(self.small_font.render("Sell", True, BLACK), (sell_btn.x + 5, sell_btn.y + 2))
+
+        # Upgrades shop
+        upgrades_y = 200
+        text = self.font.render("Upgrades:", True, WHITE)
+        self.screen.blit(text, (550, upgrades_y))
+        for i, (upgrade, data) in enumerate(UPGRADES.items()):
+            if upgrade not in self.owned_upgrades:
+                btn = pygame.Rect(550, upgrades_y + 20 + i * 40, 200, 30)
+                pygame.draw.rect(self.screen, GREEN, btn)
+                text = self.small_font.render(f"{upgrade} - ${data['cost']}", True, BLACK)
+                self.screen.blit(text, (btn.x + 5, btn.y + 5))
+
+        # Events
+        events_y = 450
+        text = self.font.render("Events:", True, WHITE)
+        self.screen.blit(text, (10, events_y))
+        for i, event in enumerate(self.events[-5:]):  # Last 5 events
+            text = self.small_font.render(event, True, WHITE)
+            self.screen.blit(text, (10, events_y + 20 + i * 20))
+
+    def handle_game_click(self, pos):
+        # City travel
+        for city, city_pos in CITY_POSITIONS.items():
+            if pygame.Rect(city_pos[0]-20, city_pos[1]-20, 40, 40).collidepoint(pos) and city != self.current_city:
+                if self.current_stops > 0:
+                    self.current_city = city
+                    self.current_stops -= 1
+                    self.update_prices()
+                    self.events.append(f"Traveled to {city}")
+                    if self.current_stops == 0:
+                        self.days_left -= 1
+                        self.current_stops = self.stops_per_day
+                        self.handle_day_end()
+                return
+
+        # Buy/Sell drugs
+        prices_y = 200
+        for i, drug in enumerate(DRUGS):
+            buy_btn = pygame.Rect(400, prices_y + 20 + i * 20, 50, 20)
+            sell_btn = pygame.Rect(460, prices_y + 20 + i * 20, 50, 20)
+            buy_price = self.prices[self.current_city][drug]["buy"]
+            sell_price = self.prices[self.current_city][drug]["sell"]
+            if buy_btn.collidepoint(pos):
+                if sum(self.inventory.values()) < self.inventory_capacity and self.cash >= buy_price:
+                    self.inventory[drug] += 1
+                    self.cash -= buy_price
+                    self.events.append(f"Bought 1 {drug} for ${buy_price}")
+            if sell_btn.collidepoint(pos):
+                if self.inventory[drug] > 0:
+                    self.inventory[drug] -= 1
+                    self.cash += sell_price
+                    self.events.append(f"Sold 1 {drug} for ${sell_price}")
+
+        # Buy upgrades
+        upgrades_y = 200
+        for i, (upgrade, data) in enumerate(UPGRADES.items()):
+            if upgrade not in self.owned_upgrades:
+                btn = pygame.Rect(550, upgrades_y + 20 + i * 40, 200, 30)
+                if btn.collidepoint(pos) and self.cash >= data["cost"]:
+                    self.cash -= data["cost"]
+                    self.owned_upgrades.append(upgrade)
+                    if "inventory_bonus" in data:
+                        self.inventory_capacity += data["inventory_bonus"]
+                    if "stops_per_day_bonus" in data:
+                        self.stops_per_day += data["stops_per_day_bonus"]
+                    if "level" in data:
+                        self.informants += 1
+                        self.informant_level = data["level"]
+                    self.events.append(f"Purchased {upgrade}")
+
+        if self.days_left <= 0:
+            self.state = "game_over"
+
+    def handle_day_end(self):
+        # Random events, etc.
+        if random.random() < 0.05:  # Small chance of random robbery
+            self.events.append("Random robbery! Lost some cash.")
+            self.cash = max(0, self.cash - random.randint(50, 200))
+        self.update_prices()
+
+    def draw_game_over(self):
+        title = self.font.render("Game Over!", True, RED)
+        self.screen.blit(title, (300, 200))
+        score = self.font.render(f"Final Cash: ${self.cash}", True, WHITE)
+        self.screen.blit(score, (300, 250))
+        restart_btn = pygame.Rect(300, 300, 200, 40)
+        pygame.draw.rect(self.screen, GREEN, restart_btn)
+        text = self.font.render("Restart", True, BLACK)
+        self.screen.blit(text, (restart_btn.x + 50, restart_btn.y + 10))
+
+if __name__ == "__main__":
+    game = Game()
+    game.run()
